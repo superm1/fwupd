@@ -154,6 +154,8 @@ fu_dummy_efivars_space_free(FuEfivars *efivars, GError **error)
 	total = fu_dummy_efivars_space_used(efivars, error);
 	if (total == G_MAXUINT64)
 		return G_MAXUINT64;
+	if (total >= FU_DUMMY_EFIVARS_NVRAM_SIZE)
+		return 0;
 	return FU_DUMMY_EFIVARS_NVRAM_SIZE - total;
 }
 

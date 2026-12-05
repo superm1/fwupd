@@ -20,6 +20,7 @@
 #include "fu-efi-device-path-list.h"
 #include "fu-efi-file-path-device-path.h"
 #include "fu-efi-hard-drive-device-path.h"
+#include "fu-efivars-private.h"
 #include "fu-fdt-firmware.h"
 #include "fu-hwids-private.h"
 #include "fu-path-store.h"
@@ -239,30 +240,11 @@ gboolean
 fu_context_efivars_check_free_space(FuContext *self, gsize count, GError **error)
 {
 	FuContextPrivate *priv = GET_PRIVATE(self);
-	guint64 total;
 
 	g_return_val_if_fail(FU_IS_CONTEXT(self), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	/* escape hatch */
-	if (fu_context_has_flag(self, FU_CONTEXT_FLAG_IGNORE_EFIVARS_FREE_SPACE))
-		return TRUE;
-
-	total = fu_efivars_space_free(priv->efivars, error);
-	if (total == G_MAXUINT64)
-		return FALSE;
-	if (total < count) {
-		g_autofree gchar *countstr = g_format_size(count);
-		g_autofree gchar *totalstr = g_format_size(total);
-		g_set_error(error,
-			    FWUPD_ERROR,
-			    FWUPD_ERROR_BROKEN_SYSTEM,
-			    "Not enough efivarfs space, requested %s and got %s",
-			    countstr,
-			    totalstr);
-		return FALSE;
-	}
-	return TRUE;
+	return fu_efivars_check_free_space(priv->efivars, count, error);
 }
 
 /**
@@ -1998,6 +1980,8 @@ fu_context_add_flag(FuContext *context, FuContextFlags flag)
 	if (priv->flags & flag)
 		return;
 	priv->flags |= flag;
+	if ((flag & FU_CONTEXT_FLAG_IGNORE_EFIVARS_FREE_SPACE) > 0 && priv->efivars != NULL)
+		fu_efivars_set_ignore_free_space(priv->efivars, TRUE);
 	g_object_notify(G_OBJECT(context), "flags");
 }
 
@@ -2016,6 +2000,8 @@ fu_context_remove_flag(FuContext *context, FuContextFlags flag)
 	if ((priv->flags & flag) == 0)
 		return;
 	priv->flags &= ~flag;
+	if ((flag & FU_CONTEXT_FLAG_IGNORE_EFIVARS_FREE_SPACE) > 0 && priv->efivars != NULL)
+		fu_efivars_set_ignore_free_space(priv->efivars, FALSE);
 	g_object_notify(G_OBJECT(context), "flags");
 }
 
@@ -2947,6 +2933,11 @@ fu_context_set_property(GObject *object, guint prop_id, const GValue *value, GPa
 		break;
 	case PROP_FLAGS:
 		priv->flags = g_value_get_uint64(value);
+		if (priv->efivars != NULL) {
+			fu_efivars_set_ignore_free_space(
+			    priv->efivars,
+			    (priv->flags & FU_CONTEXT_FLAG_IGNORE_EFIVARS_FREE_SPACE) > 0);
+		}
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
@@ -3001,6 +2992,9 @@ fu_context_constructed(GObject *obj)
 	priv->efivars = (priv->flags & FU_CONTEXT_FLAG_DUMMY_EFIVARS) > 0
 			    ? fu_dummy_efivars_new()
 			    : fu_efivars_new(priv->pstore);
+	fu_efivars_set_ignore_free_space(priv->efivars,
+					 (priv->flags & FU_CONTEXT_FLAG_IGNORE_EFIVARS_FREE_SPACE) >
+					     0);
 
 	/* chain up to parent */
 	G_OBJECT_CLASS(fu_context_parent_class)->constructed(obj);

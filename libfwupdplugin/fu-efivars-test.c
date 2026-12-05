@@ -396,6 +396,33 @@ fu_efivars_secure_boot_siglist_func(void)
 }
 
 static void
+fu_efivars_secure_boot_siglist_no_space_func(void)
+{
+	gboolean ret;
+	g_autoptr(FuContext) ctx = fu_context_new_full(FU_CONTEXT_FLAG_DUMMY_EFIVARS);
+	g_autoptr(FuFirmware) siglist = fu_efivars_test_siglist_new(256);
+	g_autoptr(GError) error = NULL;
+
+	/* 256 SHA-256 signatures (~12KB) exceeds FuDummyEfivars 10KB NVRAM size */
+	ret = fu_efivars_set_secure_boot_siglist(fu_context_get_efivars(ctx),
+						 FU_EFI_SECURE_BOOT_SIGLIST_KIND_DB,
+						 siglist,
+						 &error);
+	g_assert_error(error, FWUPD_ERROR, FWUPD_ERROR_BROKEN_SYSTEM);
+	g_assert_false(ret);
+	g_clear_error(&error);
+
+	/* succeeds when ignoring efivars free space */
+	fu_context_add_flag(ctx, FU_CONTEXT_FLAG_IGNORE_EFIVARS_FREE_SPACE);
+	ret = fu_efivars_set_secure_boot_siglist(fu_context_get_efivars(ctx),
+						 FU_EFI_SECURE_BOOT_SIGLIST_KIND_DB,
+						 siglist,
+						 &error);
+	g_assert_no_error(error);
+	g_assert_true(ret);
+}
+
+static void
 fu_efivars_secure_boot_siglist_cache_func(void)
 {
 	gboolean ret;
@@ -529,6 +556,8 @@ main(int argc, char **argv)
 	g_test_add_func("/fwupd/efivars/secure-boot-siglist", fu_efivars_secure_boot_siglist_func);
 	g_test_add_func("/fwupd/efivars/secure-boot-siglist/missing",
 			fu_efivars_secure_boot_siglist_missing_func);
+	g_test_add_func("/fwupd/efivars/secure-boot-siglist/no-space",
+			fu_efivars_secure_boot_siglist_no_space_func);
 	g_test_add_func("/fwupd/efivars/secure-boot-siglist/cache",
 			fu_efivars_secure_boot_siglist_cache_func);
 	g_test_add_func("/fwupd/efivars/secure-boot-siglist/invalid",

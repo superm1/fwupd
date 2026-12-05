@@ -22,6 +22,7 @@
 typedef struct {
 	FuPathStore *pstore;
 	GHashTable *auth_variables; /* FuEfiSecureBootSiglistKind:FuEfiSignatureList */
+	gboolean ignore_free_space;
 } FuEfivarsPrivate;
 
 enum { PROP_0, PROP_PATH_STORE, PROP_LAST };
@@ -495,6 +496,10 @@ fu_efivars_set_secure_boot_siglist(FuEfivars *self,
 		return FALSE;
 	}
 
+	/* check the NVRAM has enough space for the actual payload, e.g. large PQC siglists */
+	if (!fu_efivars_check_free_space(self, g_bytes_get_size(fw), error))
+		return FALSE;
+
 	/* this is no longer valid */
 	g_hash_table_remove(priv->auth_variables, GUINT_TO_POINTER(kind));
 
@@ -566,6 +571,46 @@ fu_efivars_space_free(FuEfivars *self, GError **error)
 		return G_MAXUINT64;
 	}
 	return efivars_class->space_free(self, error);
+}
+
+/* private */
+void
+fu_efivars_set_ignore_free_space(FuEfivars *self, gboolean ignore_free_space)
+{
+	FuEfivarsPrivate *priv = GET_PRIVATE(self);
+	g_return_if_fail(FU_IS_EFIVARS(self));
+	priv->ignore_free_space = ignore_free_space;
+}
+
+/* private */
+gboolean
+fu_efivars_check_free_space(FuEfivars *self, gsize count, GError **error)
+{
+	FuEfivarsPrivate *priv = GET_PRIVATE(self);
+	guint64 total;
+
+	g_return_val_if_fail(FU_IS_EFIVARS(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* escape hatch */
+	if (priv->ignore_free_space)
+		return TRUE;
+
+	total = fu_efivars_space_free(self, error);
+	if (total == G_MAXUINT64)
+		return FALSE;
+	if (total < count) {
+		g_autofree gchar *countstr = g_format_size(count);
+		g_autofree gchar *totalstr = g_format_size(total);
+		g_set_error(error,
+			    FWUPD_ERROR,
+			    FWUPD_ERROR_BROKEN_SYSTEM,
+			    "Not enough efivarfs space, requested %s and got %s",
+			    countstr,
+			    totalstr);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 /**

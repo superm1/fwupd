@@ -24,5 +24,9 @@ const gchar *
 fu_efivars_secure_boot_siglist_kind_to_name(FuEfiSecureBootSiglistKind kind) G_GNUC_CONST;
 FuEfiSecureBootSiglistKind
 fu_efivars_secure_boot_siglist_kind_from_guid_name(const gchar *guid, const gchar *name);
+void
+fu_efivars_set_ignore_free_space(FuEfivars *self, gboolean ignore_free_space) G_GNUC_NON_NULL(1);
+gboolean
+fu_efivars_check_free_space(FuEfivars *self, gsize count, GError **error) G_GNUC_NON_NULL(1);
 
 G_END_DECLS
